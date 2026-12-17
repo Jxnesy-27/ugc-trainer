@@ -1,0 +1,775 @@
+-- The half of the trainer that does things to this player and their vehicle.
+-- The server (server.lua) opens the menu and says which sections it has. What
+-- the menu shows is always `state`, sent to the page after each change.
+
+local HOLD_MS = 250        -- how often what is on is put back on
+local LIVE_MS = 500        -- how often an open menu is brought up to date
+local FULL_HEALTH = 1000.0 -- of an engine or a body
+local DRIVER = -1
+local MOST_NAMES = 40      -- names shown at once, the nearest first
+
+local shown = false
+local opened = false       -- the page exists
+local sections = {}        -- name -> true
+local last                 -- the last vehicle spawned here
+local tuned                -- the vehicle the vehicle switches are on
+
+local state = {
+    on = { seat = true, replace = true }, -- switches, by name
+    wanted = "normal",     -- "normal", "locked" or "off"
+    level = 0,             -- stars: those locked, or those the game has now
+    run = 1.0,
+    power = 1.0,
+    range = 50,            -- how far away names are shown, in metres
+}
+
+local function send(kind, data)
+    if opened then
+        data.type = kind
+        UI.send(data)
+    end
+end
+
+local function say(text, bad)
+    send("said", { text = text, bad = bad == true })
+end
+
+-- Whether `fn` ran. A native this game build doesn't take is logged, once for
+-- each `what`, rather than ending the rest.
+local warned = {}
+local function try(what, fn)
+    local ok, err = pcall(fn)
+    if not ok and not warned[what] then
+        warned[what] = true
+        Log.warn(("%s: %s"):format(what, tostring(err)))
+    end
+    return ok
+end
+
+local function me()
+    return PLAYER.PlayerPedId()
+end
+
+local function whereAmI()
+    local at = ENTITY.GetEntityCoords(me(), true)
+    return { x = at.x, y = at.y, z = at.z }
+end
+
+-- The vehicle the player drives, or nil.
+local function driven()
+    local ped = me()
+    if PED.IsPedInAnyVehicle(ped, false, false, false) then
+        local car = PED.GetVehiclePedIsUsing(ped, false)
+        if VEHICLE.GetPedInVehicleSeat(car, DRIVER) == ped then
+            return car
+        end
+    end
+end
+
+-- What vehicles are called (NAMES is the vehicles resource's) ----------------
+
+local vehicles, byKey, byName = {}, {}, {}
+for i, row in ipairs(NAMES) do
+    local about = { model = row[1], label = row[2] or row[1], brand = row[3], kind = row[4] }
+    vehicles[i] = about
+    byKey[Hash.modelKey(row[1])] = about
+    byName[row[1]:lower()] = about
+end
+
+-- The model name of any entity, or its key where the name isn't known. Ped
+-- names take a moment to work out, so only once they are needed.
+local pedNames
+local function modelName(entity)
+    if not pedNames then
+        pedNames = {}
+        for name in PEDS:gmatch("%S+") do
+            pedNames[Hash.modelKey(name)] = name
+        end
+    end
+    local key = ENTITY.GetEntityModel(entity)
+    return byKey[key] and byKey[key].model or pedNames[key] or ("0x%016X"):format(key), key
+end
+
+-- Wanted level ---------------------------------------------------------------
+
+local function stars()
+    return PLAYER.GetPlayerWantedLevel(me())
+end
+
+local function setStars(level)
+    local now = stars()
+    if now > level then
+        PLAYER.ClearPlayerWantedLevel(me())
+        now = 0
+    end
+    if now < level then
+        PLAYER.ViRaisePlayerWantedLevel(me(), level)
+    end
+end
+
+local function holdStars()
+    if state.wanted == "locked" then
+        if stars() ~= state.level then
+            setStars(state.level)
+        end
+    elseif state.wanted == "off" then
+        PLAYER.SetDisablePlayerWantedLevel(me(), true)
+        if stars() > 0 then
+            PLAYER.ClearPlayerWantedLevel(me())
+        end
+    end
+end
+
+local function setWanted(mode)
+    if state.wanted == "off" and mode ~= "off" then
+        PLAYER.SetDisablePlayerWantedLevel(me(), false)
+    end
+    -- What the game has now is what gets locked.
+    state.level = mode == "off" and 0 or stars()
+    state.wanted = mode
+    holdStars()
+end
+
+-- Switches -------------------------------------------------------------------
+
+local function mend(car)
+    VEHICLE.SetVehicleFixed(car)
+    VEHICLE.SetVehicleEngineHealth(car, FULL_HEALTH)
+end
+
+local function clean(car)
+    VEHICLE.SetVehicleDirtLevel(car, 0.0)
+end
+
+-- 0 to 100.
+local function condition(car)
+    local least = math.min(VEHICLE.GetVehicleEngineHealth(car), VEHICLE.GetVehicleBodyHealth(car))
+    return math.max(0, math.min(100, math.floor(least * 100 / FULL_HEALTH + 0.5)))
+end
+
+-- What each switch does, to the player or the vehicle they drive: called with
+-- true again and again while it is on, since the game and a change of
+-- character undo them, and once with false. The others are only read: `test`
+-- fails where one can't work, and `prefer` ones outlive the permission.
+local SWITCHES = {
+    god = { label = "God mode", section = "player", apply = function(on)
+        ENTITY.SetEntityInvincible(me(), on)
+    end },
+    ignore = { label = "Police ignore you", section = "player", apply = function(on)
+        PLAYER.SetPoliceIgnorePlayer(me(), on)
+    end },
+    ammo = { label = "Endless ammo", section = "player", apply = function(on)
+        WEAPON.SetPedInfiniteAmmoClip(me(), on)
+    end },
+    stamina = { label = "Endless stamina", section = "player", apply = function(on)
+        if on then
+            PED.ResetPedStamina(me())
+        end
+    end },
+    tough = { label = "Indestructible vehicle", section = "vehicles", tune = function(car, on)
+        ENTITY.SetEntityInvincible(car, on)
+    end },
+    autofix = { label = "Vehicle kept fixed", section = "vehicles", tune = function(car, on)
+        if on then
+            clean(car)
+            if condition(car) < 100 then
+                mend(car)
+            end
+        end
+    end },
+    seat = { label = "Driver's seat", section = "vehicles", prefer = true },
+    replace = { label = "Removing your last vehicle", section = "vehicles", prefer = true },
+    pedNames = { label = "Names above people", section = "dev", test = function() Peds.nearby() end },
+    carNames = { label = "Names on vehicles", section = "dev", test = function() Vehicles.nearby() end },
+    details = { label = "Details under names", section = "dev" },
+}
+
+-- Puts a vehicle back as it was, if it is still there.
+local function untune()
+    local car = tuned
+    tuned = nil
+    if car then
+        pcall(function()
+            if ENTITY.DoesEntityExist(car) then
+                ENTITY.SetEntityInvincible(car, false)
+                VEHICLE.SetVehicleCheatPowerIncrease(car, 1.0)
+            end
+        end)
+    end
+end
+
+local function flip(switch, name, on)
+    local car = switch.tune and driven()
+    local ok = true
+    if on and switch.test and not try(switch.label, switch.test) then
+        return say("Your game client can't list what is nearby. It needs an update.", true)
+    end
+    if switch.apply then
+        ok = try(switch.label, function() switch.apply(on) end)
+    elseif car then
+        tuned = car
+        ok = try(switch.label, function() switch.tune(car, on) end)
+    end
+    if not ok then
+        return say(("%s doesn't work in this game build."):format(switch.label), true)
+    end
+    state.on[name] = on
+    say(("%s: %s"):format(switch.label, on and "on" or "off"))
+end
+
+-- Holding it all -------------------------------------------------------------
+
+local function tuning()
+    return state.on.tough or state.on.autofix or state.power ~= 1.0
+end
+
+local function busy()
+    return state.wanted ~= "normal" or state.run ~= 1.0 or tuning() or tuned
+        or state.on.god or state.on.ignore or state.on.ammo or state.on.stamina
+end
+
+local function hold()
+    if not ENTITY.IsEntityDead(me()) then
+        for name, switch in pairs(SWITCHES) do
+            if state.on[name] and switch.apply then
+                try(switch.label, function() switch.apply(true) end)
+            end
+        end
+        try("the wanted level", holdStars)
+    end
+    local car = tuning() and driven() or nil
+    if tuned ~= car then
+        untune()
+        tuned = car
+    end
+    for name, switch in pairs(SWITCHES) do
+        if car and state.on[name] and switch.tune then
+            try(switch.label, function() switch.tune(car, true) end)
+        end
+    end
+end
+
+-- These two last one frame in the game, so they are asked for every tick.
+-- Returns whether there is anything to ask for.
+local function push()
+    if state.run ~= 1.0 then
+        try("run speed", function() PED.SetPedMoveRateOverride(me(), state.run) end)
+    end
+    if state.power ~= 1.0 and tuned then
+        try("engine power", function() VEHICLE.SetVehicleCheatPowerIncrease(tuned, state.power) end)
+    end
+    return state.run ~= 1.0 or state.power ~= 1.0
+end
+
+-- Ends what a section has going.
+local function undo(section)
+    for name, switch in pairs(SWITCHES) do
+        if switch.section == section and state.on[name] and not switch.prefer then
+            state.on[name] = false
+            if switch.apply then
+                pcall(switch.apply, false)
+            end
+        end
+    end
+    if section == "player" then
+        if state.wanted == "off" then
+            pcall(function() PLAYER.SetDisablePlayerWantedLevel(me(), false) end)
+        end
+        state.wanted, state.run = "normal", 1.0
+    elseif section == "vehicles" then
+        state.power = 1.0
+        untune()
+    end
+end
+
+-- Names above what is nearby --------------------------------------------------
+
+local named = {}   -- what has a name on the screen now: { entity, kind }
+local naming = false
+
+local function more(entity, key, at, far)
+    return {
+        ("0x%016X"):format(key),
+        ("%.1f, %.1f, %.1f · heading %.2f"):format(at.x, at.y, at.z, ENTITY.GetEntityHeading(entity)),
+        ("Health %d · %d m away"):format(ENTITY.GetEntityHealth(entity), math.floor(far + 0.5)),
+    }
+end
+
+-- Finds what to name, and sends the page what to write.
+local function look()
+    local at, ped, found = whereAmI(), me(), {}
+    for _, what in ipairs({
+        { on = state.on.pedNames, list = Peds.nearby, kind = "ped" },
+        { on = state.on.carNames, list = Vehicles.nearby, kind = "vehicle" },
+    }) do
+        for _, entity in ipairs(what.on and what.list() or {}) do
+            -- It may go at any moment.
+            pcall(function()
+                if entity ~= ped and ENTITY.DoesEntityExist(entity) then
+                    local pos = ENTITY.GetEntityCoords(entity, true)
+                    local far = math.sqrt((pos.x - at.x) ^ 2 + (pos.y - at.y) ^ 2 + (pos.z - at.z) ^ 2)
+                    if far <= state.range then
+                        found[#found + 1] = { entity = entity, kind = what.kind, pos = pos, far = far }
+                    end
+                end
+            end)
+        end
+    end
+    table.sort(found, function(a, b) return a.far < b.far end)
+    local texts = {}
+    named = {}
+    for _, f in ipairs(found) do
+        if #named == MOST_NAMES then
+            break
+        end
+        pcall(function()
+            local name, key = modelName(f.entity)
+            local text = { id = f.entity, kind = f.kind, name = name }
+            if state.on.details then
+                text.more = more(f.entity, key, f.pos, f.far)
+            end
+            named[#named + 1] = f
+            texts[#texts + 1] = text
+        end)
+    end
+    send("names", { names = texts })
+end
+
+-- Sends where on the screen each name is, as parts of its width and height.
+-- A ped's is over its head, a vehicle's on it, so that its driver's is clear.
+local function follow()
+    local spots = {}
+    for _, n in ipairs(named) do
+        pcall(function()
+            local pos = ENTITY.GetEntityCoords(n.entity, true)
+            local up = n.kind == "ped" and 1.0 or 0.4
+            local seen, x, y = GRAPHICS.GetScreenCoordFromWorldCoord({ x = pos.x, y = pos.y, z = pos.z + up })
+            if seen then
+                spots[#spots + 1] = { n.entity, x, y }
+            end
+        end)
+    end
+    send("spots", { spots = spots })
+end
+
+-- The menu -------------------------------------------------------------------
+
+-- What changes by itself while the menu is open.
+local function live()
+    try("the menu's state", function()
+        if state.wanted == "normal" then
+            state.level = stars()
+        end
+        state.clock = CLOCK.GetClockHours() * 60 + CLOCK.GetClockMinutes()
+        local car = driven()
+        local about = car and byKey[ENTITY.GetEntityModel(car)]
+        state.car = car and {
+            label = about and about.label or "Unknown vehicle",
+            brand = about and about.brand,
+            kind = about and about.kind,
+            condition = condition(car),
+        }
+        if sections.dev then
+            local ped = me()
+            local at = whereAmI()
+            at.heading = ENTITY.GetEntityHeading(ped)
+            at.model = modelName(ped)
+            at.vehicle = car and modelName(car)
+            state.here = at
+        end
+    end)
+end
+
+local function refresh()
+    send("state", { state = state, shown = shown })
+end
+
+local function close()
+    if shown then
+        shown = false
+        UI.focus(false)
+        refresh()
+    end
+end
+
+local function setSections(list)
+    local now = {}
+    for _, name in ipairs(list) do
+        now[name] = true
+    end
+    for name in pairs(sections) do
+        if not now[name] then
+            undo(name)
+        end
+    end
+    sections = now
+    send("sections", { sections = now })
+end
+
+Events.on("trainer:open", function(_, list, world)
+    if not opened then
+        opened = true
+        UI.open("ui/trainer.html")
+        local most = 5
+        try("the most stars there are", function()
+            most = math.max(most, math.min(10, PLAYER.GetMaxWantedLevel()))
+        end)
+        send("setup", { config = CONFIG, vehicles = vehicles, stars = most })
+    end
+    setSections(list)
+    send("world", { world = world })
+    live()
+    shown = true
+    refresh()
+    UI.focus(true)
+end)
+
+Events.on("trainer:sections", function(_, list)
+    setSections(list)
+    if #list == 0 then
+        close()
+    end
+    refresh()
+end)
+
+Events.on("trainer:told", function(_, text, bad)
+    say(text, bad)
+end)
+
+Events.on("teleport:done", function(_, arrived, text)
+    say(text, not arrived)
+end)
+
+Events.on("trainer:kept", function(_, kept)
+    send("kept", { kept = kept })
+end)
+
+Events.on("trainer:world", function(_, world)
+    send("world", { world = world })
+end)
+
+-- Distances are from where everyone was a moment ago.
+Events.on("trainer:players", function(_, list)
+    local at = whereAmI()
+    for _, p in ipairs(list) do
+        if type(p.pos) == "table" then
+            p.far = math.floor(math.sqrt((p.pos.x - at.x) ^ 2 + (p.pos.y - at.y) ^ 2))
+        end
+        p.pos = nil
+    end
+    send("players", { players = list })
+end)
+
+Events.on("trainer:where", function(_, id)
+    Net.toServer("trainer:here", id, whereAmI())
+end)
+
+Commands.register {
+    name = "trainer",
+    help = "Open or close the trainer menu",
+    key = CONFIG.key,
+    run = function()
+        if shown then
+            close()
+        else
+            Net.toServer("trainer:ask")
+        end
+    end,
+}
+
+-- What the page asks for -----------------------------------------------------
+
+local asks = {}
+
+-- Needs `section`, and answers for natives that fail.
+local function ask(name, section, fn)
+    asks[name] = function(data)
+        if not sections[section] then
+            return
+        end
+        local ok, err = pcall(fn, data)
+        if not ok then
+            Log.warn(("%s: %s"):format(name, tostring(err)))
+            say("That didn't work in the game.", true)
+        end
+        live()
+        refresh()
+    end
+end
+
+-- The same for what needs a vehicle.
+local function askCar(name, fn)
+    ask(name, "vehicles", function()
+        local car = driven()
+        if not car then
+            return say("You aren't driving anything.", true)
+        end
+        fn(car)
+    end)
+end
+
+-- The { label, value } of a choice from config.lua.
+local function offered(list, value)
+    for _, c in ipairs(list) do
+        if c[2] == value then
+            return c
+        end
+    end
+end
+
+function asks.close()
+    close()
+end
+
+function asks.switch(data)
+    local switch = SWITCHES[data.name]
+    if switch and sections[switch.section] and type(data.on) == "boolean" then
+        flip(switch, data.name, data.on)
+        refresh()
+    end
+end
+
+local WANTED = {
+    normal = "Wanted level back to normal.",
+    locked = "Wanted level locked.",
+    off = "You can no longer be wanted.",
+}
+
+ask("wanted", "player", function(data)
+    if WANTED[data.mode] then
+        setWanted(data.mode)
+        say(WANTED[data.mode])
+    end
+end)
+
+ask("stars", "player", function(data)
+    local level = data.level
+    if math.type(level) ~= "integer" or level < 0 or level > 10 then
+        return
+    end
+    if state.wanted == "off" and level > 0 then
+        setWanted("normal")
+    end
+    state.level = level
+    setStars(level)
+    say(level == 0 and "Wanted level cleared." or ("Wanted level set to %d."):format(level))
+end)
+
+ask("heal", "player", function()
+    local ped = me()
+    if ENTITY.IsEntityDead(ped) then
+        return say("You are dead.", true)
+    end
+    ENTITY.SetEntityHealth(ped, ENTITY.GetEntityMaxHealth(ped, false), 0, false, false)
+    say("Healed.")
+end)
+
+ask("run", "player", function(data)
+    local speed = offered(CONFIG.runSpeeds, data.value)
+    if speed then
+        state.run = speed[2]
+        say(("Run speed set to %s."):format(speed[1]))
+    end
+end)
+
+-- The character selection has its own page, and wants the keyboard.
+ask("character", "player", function()
+    close()
+    Net.toServer("trainer:character")
+end)
+
+ask("here", "teleport", function()
+    send("here", whereAmI())
+    say("Filled in your position.")
+end)
+
+ask("teleport", "teleport", function(data)
+    if type(data.kind) == "string" then
+        Net.toServer("trainer:teleport", data.kind, data.to or false, whereAmI())
+    end
+end)
+
+ask("place", "teleport", function(data)
+    if type(data.name) ~= "string" then
+        return
+    elseif data.what == "save" then
+        Net.toServer("trainer:place", "save", data.name, whereAmI())
+    elseif data.what == "remove" then
+        Net.toServer("trainer:place", "remove", data.name)
+    end
+end)
+
+ask("players", "teleport", function()
+    Net.toServer("trainer:listPlayers")
+end)
+
+ask("favourite", "vehicles", function(data)
+    if type(data.model) == "string" and type(data.on) == "boolean" then
+        Net.toServer("trainer:favourite", data.model, data.on)
+    end
+end)
+
+ask("power", "vehicles", function(data)
+    local power = offered(CONFIG.enginePowers, data.value)
+    if power then
+        state.power = power[2]
+        if state.power == 1.0 and tuned then
+            VEHICLE.SetVehicleCheatPowerIncrease(tuned, 1.0)
+        end
+        say(("Engine power set to %s."):format(power[1]))
+    end
+end)
+
+ask("range", "dev", function(data)
+    local range = offered(CONFIG.nameRanges, data.value)
+    if range then
+        state.range = range[2]
+        say(("Names are shown up to %s away."):format(range[1]))
+    end
+end)
+
+ask("world", "world", function(data)
+    if type(data.what) == "string" and data.value ~= nil then
+        Net.toServer("trainer:world", data.what, data.value)
+    end
+end)
+
+askCar("fix", function(car)
+    mend(car)
+    say("Fixed.")
+end)
+
+askCar("clean", function(car)
+    clean(car)
+    say("Cleaned.")
+end)
+
+askCar("flip", function(car)
+    local turned = ENTITY.GetEntityRotation(car, 2)
+    ENTITY.SetEntityRotation(car, { x = 0.0, y = 0.0, z = turned.z }, 2, true)
+    VEHICLE.SetVehicleOnGroundProperly(car, false, 0, false)
+    say("Back on its wheels.")
+end)
+
+local function remove(car)
+    if tuned == car then
+        tuned = nil
+    end
+    if last == car then
+        last = nil
+    end
+    ENTITY.SetEntityAsMissionEntity(car, true, true)
+    ENTITY.DeleteEntity(car)
+end
+
+askCar("delete", function(car)
+    remove(car)
+    say("Vehicle deleted.")
+end)
+
+-- Removes the vehicle spawned before, unless somebody is driving it.
+local function removeLast()
+    local old = last
+    if old then
+        pcall(function()
+            if ENTITY.DoesEntityExist(old) and VEHICLE.GetPedInVehicleSeat(old, DRIVER) == 0 then
+                remove(old)
+            end
+        end)
+    end
+end
+
+local spawning = false
+
+ask("spawn", "vehicles", function(data)
+    local text = type(data.model) == "string" and data.model:match("^%s*(.-)%s*$") or ""
+    if text == "" or #text > 64 or spawning then
+        return
+    end
+    local ped = me()
+    if ENTITY.IsEntityDead(ped) then
+        return say("You are dead.", true)
+    end
+    local about = byName[text:lower()]
+    local name = about and about.label or text
+    local key = text:match("^0[xX]%x+$") and #text <= 18 and math.tointeger(tonumber(text)) or Hash.modelKey(text)
+    spawning = true
+    say(("Spawning %s."):format(name))
+    local ok, car = pcall(function()
+        local at, heading = whereAmI(), ENTITY.GetEntityHeading(ped)
+        local ahead = driven() and 8.0 or 4.0
+        at.x = at.x - ahead * math.sin(heading)
+        at.y = at.y + ahead * math.cos(heading)
+        return Vehicles.spawn(key, at, heading)
+    end)
+    spawning = false
+    if not ok then
+        Log.warn(("spawning %s: %s"):format(text, tostring(car)))
+        return say(("Couldn't spawn %s."):format(name), true)
+    end
+    if state.on.seat then
+        PED.SetPedIntoVehicle(me(), car, DRIVER)
+    end
+    if state.on.replace then
+        removeLast()
+    end
+    last = car
+    say(("Spawned %s."):format(name))
+end)
+
+Events.on("ui:message", function(_, data)
+    local act = shown and type(data) == "table" and asks[data.ask]
+    if act then
+        act(data)
+    end
+end)
+
+-- Running --------------------------------------------------------------------
+
+Thread.spawn(function()
+    local due = 0
+    while true do
+        if busy() and Timer.now() >= due then
+            due = Timer.now() + HOLD_MS
+            hold()
+        end
+        Thread.sleep(push() and 0 or HOLD_MS)
+    end
+end)
+
+Thread.spawn(function()
+    while true do
+        Thread.sleep(LIVE_MS)
+        if shown then
+            live()
+            refresh()
+        end
+    end
+end)
+
+-- Names move every tick, and what has one is looked up again now and then.
+Thread.spawn(function()
+    local due = 0
+    while true do
+        local on = state.on.pedNames or state.on.carNames
+        if on then
+            if Timer.now() >= due then
+                due = Timer.now() + LIVE_MS
+                try("names above what is nearby", look)
+            end
+            try("where names are", follow)
+        elseif naming then
+            named = {}
+            send("names", { names = named })
+        end
+        naming = on
+        Thread.sleep(on and 0 or HOLD_MS)
+    end
+end)
+
+Events.on("resource:stopping", function()
+    undo("player")
+    undo("vehicles")
+end)
+
+Net.toServer("trainer:ready")

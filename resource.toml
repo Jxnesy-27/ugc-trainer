@@ -1,0 +1,22 @@
+dependencies = ["teleport", "vehicles"]
+
+[resource]
+description = "A trainer menu for staff (F6): wanted level, god mode, teleporting, vehicles, time and weather, and tools for developers. Each player needs command.trainer, or one part of it such as command.trainer.teleport."
+version = "0.2.0"
+
+[scripts]
+shared = ["config.lua"]
+server = ["server.lua"]
+client = ["@vehicles/names.lua", "peds.lua", "client.lua"]
+
+[files]
+ui = [
+    "ui/trainer.html",
+    "ui/trainer.css",
+    "ui/trainer.js",
+    "ui/fonts/Barlow-400.latin.woff2",
+    "ui/fonts/Barlow-600.latin.woff2",
+    "ui/fonts/Barlow-700.latin.woff2",
+    "ui/fonts/BarlowCondensed-600.latin.woff2",
+    "ui/fonts/BarlowCondensed-700.latin.woff2",
+]

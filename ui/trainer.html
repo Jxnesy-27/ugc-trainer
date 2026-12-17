@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trainer</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'">
+<link rel="stylesheet" href="trainer.css">
+</head>
+<body>
+<!-- Names above what is nearby, and what is on while the menu is closed. -->
+<div id="names" aria-hidden="true"></div>
+<ul id="active" aria-label="Trainer" hidden></ul>
+
+<main id="menu" aria-label="Trainer" hidden>
+  <nav aria-label="Sections">
+    <button type="button" data-tab="player"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.5-7 8-7s8 2.5 8 7"/></svg>Player</button>
+    <button type="button" data-tab="teleport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.3 7-11.5a7 7 0 0 0-14 0C5 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Teleport</button>
+    <button type="button" data-tab="vehicles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v-4l2.5-6h13L21 13v4zM3 13h18M5 17v2.5M19 17v2.5M7 15h.01M17 15h.01"/></svg>Vehicles</button>
+    <button type="button" data-tab="world"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M18.4 5.6l-1.1 1.1M6.7 17.3l-1.1 1.1"/></svg>World</button>
+    <button type="button" data-tab="dev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>Dev</button>
+  </nav>
+
+  <div id="side">
+    <header>
+      <h1 id="title">Player</h1>
+      <button type="button" id="close" aria-label="Close trainer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
+
+    <section data-section="player" class="scroll">
+      <h2 class="first">Wanted level</h2>
+      <div id="stars"></div>
+      <div class="seg wide" id="wanted" role="group" aria-label="How the wanted level behaves">
+        <button type="button" data-value="normal">Normal</button>
+        <button type="button" data-value="locked">Locked</button>
+        <button type="button" data-value="off">Never wanted</button>
+      </div>
+      <p class="soft" id="wanted-help"></p>
+      <div class="set"><div><b>Police ignore me</b><span class="soft">Even with stars</span></div><button type="button" class="sw" data-switch="ignore" role="switch" aria-label="Police ignore me"></button></div>
+      <h2>Health and abilities</h2>
+      <div class="pair">
+        <button type="button" class="sec" data-ask="heal">Heal me</button>
+        <button type="button" class="sec" data-ask="character">Change character</button>
+      </div>
+      <div class="set"><div><b>God mode</b><span class="soft">Nothing can hurt you</span></div><button type="button" class="sw" data-switch="god" role="switch" aria-label="God mode"></button></div>
+      <div class="set"><div><b>Endless stamina</b></div><button type="button" class="sw" data-switch="stamina" role="switch" aria-label="Endless stamina"></button></div>
+      <div class="set"><div><b>Endless ammo</b></div><button type="button" class="sw" data-switch="ammo" role="switch" aria-label="Endless ammo"></button></div>
+      <div class="set"><div><b>Run speed</b></div><div class="seg" id="run" role="group" aria-label="Run speed"></div></div>
+    </section>
+
+    <section data-section="teleport" hidden>
+      <div class="pair">
+        <button type="button" class="pri grow" data-go="waypoint">Go to waypoint</button>
+        <button type="button" class="sec tall" data-go="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg>Go back</button>
+      </div>
+      <h2>Coordinates</h2>
+      <form id="coords">
+        <label>X<input class="fld" id="x" type="text" inputmode="decimal" autocomplete="off" placeholder="0.0"></label>
+        <label>Y<input class="fld" id="y" type="text" inputmode="decimal" autocomplete="off" placeholder="0.0"></label>
+        <label>Z<input class="fld" id="z" type="text" inputmode="decimal" autocomplete="off" placeholder="Ground"></label>
+        <button type="submit" class="sec">Go</button>
+      </form>
+      <div class="note"><span class="soft">You can paste all three into X.</span><button type="button" class="txt" data-ask="here">Use my position</button></div>
+      <div class="seg wide" id="lists" role="group" aria-label="List">
+        <button type="button" data-value="players">Players</button>
+        <button type="button" data-value="places">Saved places</button>
+      </div>
+      <div class="fill" data-list="players">
+        <input class="fld" id="player-search" type="text" autocomplete="off" spellcheck="false" aria-label="Search players" placeholder="Search by name or ID">
+        <div class="rows scroll" id="players"></div>
+      </div>
+      <div class="fill" data-list="places" hidden>
+        <form class="pair" id="save-place">
+          <input class="fld grow" id="place-name" type="text" maxlength="32" autocomplete="off" aria-label="Name for this place" placeholder="Name this place">
+          <button type="submit" class="sec">Save where I am</button>
+        </form>
+        <div class="rows scroll" id="places"></div>
+      </div>
+    </section>
+
+    <section data-section="vehicles" hidden>
+      <div class="seg wide" id="garage" role="group" aria-label="Vehicles">
+        <button type="button" data-value="spawn">Spawn</button>
+        <button type="button" data-value="mine">Current vehicle</button>
+      </div>
+      <div class="fill" data-garage="spawn">
+        <form id="vehicle-form"><input class="fld" id="vehicle-search" type="text" maxlength="64" autocomplete="off" spellcheck="false" aria-label="Search vehicles" placeholder="Search, or type a model name"></form>
+        <div id="kinds" role="group" aria-label="Vehicle type"></div>
+        <div class="rows scroll" id="vehicles"></div>
+        <div class="set apart"><div><b>Put me in the driver's seat</b></div><button type="button" class="sw" data-switch="seat" role="switch" aria-label="Put me in the driver's seat"></button></div>
+        <div class="set"><div><b>Remove my last one</b><span class="soft">So the streets don't fill up</span></div><button type="button" class="sw" data-switch="replace" role="switch" aria-label="Remove my last one"></button></div>
+      </div>
+      <div class="fill scroll" data-garage="mine" hidden>
+        <div id="no-car">
+          <p>You aren't driving anything. Get in a vehicle, or spawn one.</p>
+          <button type="button" class="pri" id="to-spawn">Spawn a vehicle</button>
+        </div>
+        <div id="car" hidden>
+          <p class="disp" id="car-name"></p>
+          <p class="soft" id="car-about"></p>
+          <div class="meter"><span>Condition</span><span id="condition"></span></div>
+          <div class="bar"><div id="condition-bar"></div></div>
+          <button type="button" class="pri full" data-ask="fix">Fix</button>
+          <div class="three">
+            <button type="button" class="sec" data-ask="clean">Clean</button>
+            <button type="button" class="sec" data-ask="flip">Flip upright</button>
+            <button type="button" class="sec kill" data-ask="delete">Delete</button>
+          </div>
+        </div>
+        <div class="set"><div><b>Indestructible</b><span class="soft">Whatever you drive can't be damaged</span></div><button type="button" class="sw" data-switch="tough" role="switch" aria-label="Indestructible"></button></div>
+        <div class="set"><div><b>Keep it fixed and clean</b></div><button type="button" class="sw" data-switch="autofix" role="switch" aria-label="Keep it fixed and clean"></button></div>
+        <div class="set"><div><b>Engine power</b></div><div class="seg" id="power" role="group" aria-label="Engine power"></div></div>
+      </div>
+    </section>
+
+    <section data-section="world" class="scroll" hidden>
+      <p class="warn">These change the world for everyone on the server.</p>
+      <h2>Time of day</h2>
+      <div class="time"><span class="disp" id="clock"></span><input type="range" id="time" min="0" max="1425" step="15" aria-label="Time of day"></div>
+      <div class="four" id="times">
+        <button type="button" class="sec" data-value="360">Dawn</button>
+        <button type="button" class="sec" data-value="720">Noon</button>
+        <button type="button" class="sec" data-value="1170">Sunset</button>
+        <button type="button" class="sec" data-value="1380">Night</button>
+      </div>
+      <div class="set"><div><b>Stop the clock</b></div><button type="button" class="sw" id="frozen" role="switch" aria-label="Stop the clock"></button></div>
+      <div class="set"><div><b>Clock speed</b></div><div class="seg" id="clock-speed" role="group" aria-label="Clock speed"></div></div>
+      <h2>Weather</h2>
+      <div class="three" id="weather" role="group" aria-label="Weather"></div>
+    </section>
+
+    <section data-section="dev" class="scroll" hidden>
+      <h2 class="first">Your position</h2>
+      <div id="position"></div>
+      <div class="set"><div><b>Copy as</b><span class="soft" id="heading"></span></div>
+        <div class="seg" id="format" role="group" aria-label="Copy as">
+          <button type="button" data-value="vec">vec3(…)</button>
+          <button type="button" data-value="table">Lua table</button>
+        </div>
+      </div>
+      <h2>Your models</h2>
+      <div id="models"></div>
+      <h2>Names above what is nearby</h2>
+      <div class="set"><div><b>People</b><span class="soft">Ped model names, other players too</span></div><button type="button" class="sw" data-switch="pedNames" role="switch" aria-label="Names above people"></button></div>
+      <div class="set"><div><b>Vehicles</b></div><button type="button" class="sw" data-switch="carNames" role="switch" aria-label="Names on vehicles"></button></div>
+      <div class="set"><div><b>Details</b><span class="soft">Model key, position, heading and health</span></div><button type="button" class="sw" data-switch="details" role="switch" aria-label="Details under names"></button></div>
+      <div class="set"><div><b>How far</b></div><div class="seg" id="range" role="group" aria-label="How far away names are shown"></div></div>
+    </section>
+
+    <footer>
+      <p id="status" role="status"></p>
+      <span class="soft" id="key"></span>
+    </footer>
+  </div>
+</main>
+<script src="trainer.js"></script>
+</body>
+</html>
