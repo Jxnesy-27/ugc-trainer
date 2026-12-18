@@ -924,15 +924,39 @@ askCar("delete", function(car)
     say("Vehicle deleted.")
 end)
 
--- Removes the vehicle spawned before, unless somebody is driving it.
+-- Removes the vehicle spawned before, unless somebody else is driving it.
+-- The player may still be in it: the game moves them into the new one a
+-- moment later, and without "seat" they are taken out at once.
 local function removeLast()
     local old = last
-    if old then
-        pcall(function()
-            if ENTITY.DoesEntityExist(old) and VEHICLE.GetPedInVehicleSeat(old, DRIVER) == 0 then
-                remove(old)
+    if not old then
+        return
+    end
+    local ok, err = pcall(function()
+        if not ENTITY.DoesEntityExist(old) then
+            return
+        end
+        local ped = me()
+        local driver = VEHICLE.GetPedInVehicleSeat(old, DRIVER)
+        if driver ~= 0 and driver ~= ped then
+            return
+        end
+        for _ = 1, 20 do
+            if VEHICLE.GetPedInVehicleSeat(old, DRIVER) ~= ped then
+                break
             end
-        end)
+            if not state.on.seat then
+                TASK.TaskLeaveAnyVehicle(ped, 0, LEAVE_AT_ONCE)
+            end
+            Thread.sleep(50)
+        end
+        remove(old)
+        if ENTITY.DoesEntityExist(old) then
+            Log.warn("the game wouldn't delete the last vehicle")
+        end
+    end)
+    if not ok then
+        Log.warn(("removing the last vehicle: %s"):format(tostring(err)))
     end
 end
 
