@@ -16,6 +16,8 @@
     <button type="button" data-tab="player"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.5-7 8-7s8 2.5 8 7"/></svg>Player</button>
     <button type="button" data-tab="teleport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.3 7-11.5a7 7 0 0 0-14 0C5 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Teleport</button>
     <button type="button" data-tab="vehicles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v-4l2.5-6h13L21 13v4zM3 13h18M5 17v2.5M19 17v2.5M7 15h.01M17 15h.01"/></svg>Vehicles</button>
+    <button type="button" data-tab="weapons"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h15l2 2v2H11l-1 2H7l-1 4H3l1-6-1-1zM18 9V7M11 13v-2"/></svg>Weapons</button>
+    <button type="button" data-tab="money"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5h.01M18 14.5h.01"/></svg>Money</button>
     <button type="button" data-tab="world"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M18.4 5.6l-1.1 1.1M6.7 17.3l-1.1 1.1"/></svg>World</button>
     <button type="button" data-tab="dev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>Dev</button>
   </nav>
@@ -110,6 +112,37 @@
         <div class="set"><div><b>Keep it fixed and clean</b></div><button type="button" class="sw" data-switch="autofix" role="switch" aria-label="Keep it fixed and clean"></button></div>
         <div class="set"><div><b>Engine power</b></div><div class="seg" id="power" role="group" aria-label="Engine power"></div></div>
       </div>
+    </section>
+
+    <section data-section="weapons" hidden>
+      <div class="set"><div><b>In your hands</b><span class="soft" id="holding"></span></div></div>
+      <div class="three">
+        <button type="button" class="sec" data-ask="fill">Fill ammo</button>
+        <button type="button" class="sec" data-ask="fists">Fists</button>
+        <button type="button" class="sec kill" data-ask="drop">Drop it</button>
+      </div>
+      <form id="weapon-form"><input class="fld" id="weapon-search" type="text" maxlength="64" autocomplete="off" spellcheck="false" aria-label="Search weapons" placeholder="Search weapons"></form>
+      <div id="weapon-kinds" role="group" aria-label="Weapon type"></div>
+      <div class="rows scroll" id="weapons"></div>
+      <p class="soft">You carry two long guns, two handguns, one melee weapon and a throwable: a new one replaces one of its kind.</p>
+    </section>
+
+    <section data-section="money" class="scroll" hidden>
+      <h2 class="first">Cash</h2>
+      <p class="disp" id="cash"></p>
+      <form class="pair" id="cash-form">
+        <input class="fld grow" id="cash-amount" type="text" inputmode="numeric" autocomplete="off" aria-label="Cash amount" placeholder="Amount">
+        <button type="submit" class="sec" data-what="add">Add</button>
+        <button type="submit" class="sec" data-what="set">Set</button>
+      </form>
+      <p class="soft" id="cash-help"></p>
+      <h2>Bank</h2>
+      <p class="disp" id="bank"></p>
+      <form class="pair" id="bank-form">
+        <input class="fld grow" id="bank-amount" type="text" inputmode="numeric" autocomplete="off" aria-label="Amount to pay into the bank" placeholder="Amount">
+        <button type="submit" class="sec">Pay in</button>
+      </form>
+      <p class="soft">The bank only goes up: the game takes money out of it when you spend.</p>
     </section>
 
     <section data-section="world" class="scroll" hidden>

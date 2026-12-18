@@ -22,4 +22,10 @@ CONFIG = {
     -- { what the menu calls it, how far away names are shown, in metres }
     nameRanges = { { "25 m", 25 }, { "50 m", 50 }, { "100 m", 100 } },
     enginePowers = { { "1×", 1.0 }, { "1.5×", 1.5 }, { "2×", 2.0 } },
+
+    -- Rounds a weapon is given, and "Fill ammo" fills to (the game keeps no
+    -- more than a weapon's own maximum).
+    ammo = 9999,
+    -- Pocket cash past this breaks the game's shops; the bank has no such cap.
+    mostCash = 20000,
 }

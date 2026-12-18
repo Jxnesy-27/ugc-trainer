@@ -4,10 +4,11 @@
 -- in their game (client.lua).
 --
 -- Permissions: "command.trainer" is the whole menu. For a part of it, grant
--- "command.trainer.player", ".teleport", ".vehicles", ".world" or ".dev", or
+-- "command.trainer.player", ".teleport", ".vehicles", ".weapons", ".money",
+-- ".world" or ".dev", or
 -- deny one of them to somebody who has the rest.
 
-local SECTIONS = { "player", "teleport", "vehicles", "world", "dev" }
+local SECTIONS = { "player", "teleport", "vehicles", "weapons", "money", "world", "dev" }
 local MAX_PLACES = 20
 local MAX_FAVOURITES = 60
 local MAX_NAME = 32       -- characters in a place's name

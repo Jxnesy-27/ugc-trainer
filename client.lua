@@ -352,6 +352,49 @@ local function follow()
     send("spots", { spots = spots })
 end
 
+-- Weapons --------------------------------------------------------------------
+
+local weaponNames = {}
+for _, w in ipairs(WEAPONS) do
+    weaponNames[w[1]] = w[2]
+end
+
+-- The weapon in the player's hands: its hash, or nil for none or fists.
+local function heldWeapon()
+    local ped = me()
+    local has, weapon = WEAPON.GetCurrentPedWeapon(ped, 0, false)
+    weapon = weapon and weapon & 0xFFFFFFFF
+    if not has or not weapon or weapon == 0 or weapon == WEAPON.GetDefaultUnarmedWeaponHash(ped) & 0xFFFFFFFF then
+        return nil
+    end
+    return weapon
+end
+
+-- What the menu says the player holds.
+local function holding()
+    local ok, weapon = pcall(heldWeapon)
+    if not ok or not weapon then
+        return nil
+    end
+    return weaponNames[weapon] or ("0x%08X"):format(weapon)
+end
+
+-- Fills the rounds of `weapon` on the player, if it takes any.
+local function fill(weapon)
+    local ped = me()
+    local kind = WEAPON.GetPedAmmoTypeFromWeapon(ped, weapon)
+    if kind and kind ~= 0 then
+        WEAPON.SetPedAmmoByType(ped, kind, CONFIG.ammo, 0)
+    end
+end
+
+-- Money ----------------------------------------------------------------------
+
+-- What went wrong, without the call's name in front.
+local function why(err)
+    return (tostring(err):gsub("^.-: ", ""):gsub("^LocalPlayer%.%a+: ", ""))
+end
+
 -- The menu -------------------------------------------------------------------
 
 -- What changes by itself while the menu is open.
@@ -361,6 +404,13 @@ local function live()
             state.level = stars()
         end
         state.clock = CLOCK.GetClockHours() * 60 + CLOCK.GetClockMinutes()
+        if sections.weapons then
+            state.holding = holding()
+        end
+        if sections.money then
+            local ok, money = pcall(LocalPlayer.money)
+            state.money = ok and money or { error = tostring(money):gsub("^.-: ", "") }
+        end
         local car = driven()
         local about = car and byKey[ENTITY.GetEntityModel(car)]
         state.car = car and {
@@ -414,7 +464,7 @@ Events.on("trainer:open", function(_, list, world)
         try("the most stars there are", function()
             most = math.max(most, math.min(10, PLAYER.GetMaxWantedLevel()))
         end)
-        send("setup", { config = CONFIG, vehicles = vehicles, stars = most })
+        send("setup", { config = CONFIG, vehicles = vehicles, weapons = WEAPONS, stars = most })
     end
     setSections(list)
     send("world", { world = world })
@@ -618,6 +668,78 @@ ask("power", "vehicles", function(data)
         end
         say(("Engine power set to %s."):format(power[1]))
     end
+end)
+
+ask("weapon", "weapons", function(data)
+    local weapon = math.tointeger(data.weapon)
+    local name = weapon and weaponNames[weapon]
+    if not name then
+        return
+    end
+    if ENTITY.IsEntityDead(me()) then
+        return say("You are dead.", true)
+    end
+    say(("Giving you the %s."):format(name))
+    local ok, err = pcall(Peds.giveWeapon, me(), weapon)
+    if not ok then
+        Log.warn(("giving %s: %s"):format(name, tostring(err)))
+        return say(("Couldn't give you the %s: %s."):format(name, why(err)), true)
+    end
+    pcall(fill, weapon)
+    WEAPON.SetCurrentPedWeapon(me(), weapon, true, 0, false, false, 0)
+    say(("You have the %s."):format(name))
+end)
+
+ask("fill", "weapons", function()
+    local weapon = heldWeapon()
+    if not weapon then
+        return say("You aren't holding a weapon.", true)
+    end
+    fill(weapon)
+    say("Ammo filled.")
+end)
+
+ask("fists", "weapons", function()
+    local ped = me()
+    WEAPON.SetCurrentPedWeapon(ped, WEAPON.GetDefaultUnarmedWeaponHash(ped), true, 0, false, false, 0)
+    say("Fists up.")
+end)
+
+ask("drop", "weapons", function()
+    if not heldWeapon() then
+        return say("You aren't holding a weapon.", true)
+    end
+    WEAPON.MakePedDropWeapon(me(), true, 0, false, false)
+    say("Dropped.")
+end)
+
+ask("cash", "money", function(data)
+    local amount = math.tointeger(data.amount)
+    if not amount or amount < 1 or amount > 2000000000 or (data.what ~= "add" and data.what ~= "set") then
+        return say("Enter an amount of at least $1.", true)
+    end
+    local now = LocalPlayer.money().cash
+    local target = data.what == "add" and now + amount or amount
+    if target > CONFIG.mostCash then
+        return say(("Pocket cash can't go over $%d: the game's shops stop working."):format(CONFIG.mostCash), true)
+    end
+    local ok, err = pcall(LocalPlayer.setCash, target)
+    if not ok then
+        return say(("Couldn't change your cash: %s."):format(why(err)), true)
+    end
+    say(("Cash set to $%d. It shows in a moment."):format(target))
+end)
+
+ask("bank", "money", function(data)
+    local amount = math.tointeger(data.amount)
+    if not amount or amount < 1 or amount > 2000000000 then
+        return say("Enter an amount of at least $1.", true)
+    end
+    local ok, err = pcall(LocalPlayer.addBank, amount)
+    if not ok then
+        return say(("Couldn't pay into your bank: %s."):format(why(err)), true)
+    end
+    say(("Paid $%d into your bank. It shows in a moment."):format(amount))
 end)
 
 ask("range", "dev", function(data)

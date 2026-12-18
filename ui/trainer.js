@@ -8,7 +8,10 @@ const ask = (name, data) => ugc.send({ ...data, ask: name })
 // An empty Lua table arrives as {} or [].
 const list = value => Array.isArray(value) ? value : []
 
-const TITLES = { player: "Player", teleport: "Teleport", vehicles: "Vehicles", world: "World", dev: "Dev tools" }
+const TITLES = {
+    player: "Player", teleport: "Teleport", vehicles: "Vehicles", weapons: "Weapons", money: "Money",
+    world: "World", dev: "Dev tools",
+}
 const WANTED_HELP = {
     normal: "Stars come and go as the game decides.",
     locked: "Stays at this level until you change it.",
@@ -35,6 +38,8 @@ let state = { on: {} }
 let world = {}
 let sections = {}
 let vehicles = []
+let weapons = []
+let weaponKind = "All"
 let players = []
 let kept = { places: [], favourites: [] }
 let tab = "player", listed = "players", garage = "spawn", kind = "All", format = "vec"
@@ -262,6 +267,40 @@ function showVehicles() {
         : none(kind === "Favourites" ? "No favourites yet. Star a vehicle to keep it here." : "No vehicles of this type."))
 }
 
+// [hash, name, category], from weapons.lua.
+function showWeapons() {
+    const q = $("weapon-search").value.trim().toLowerCase()
+    const found = weapons.filter(([, name, kind]) => (weaponKind === "All" || kind === weaponKind)
+        && `${name} ${kind}`.toLowerCase().includes(q))
+    mark($("weapon-kinds"), weaponKind)
+    const top = $("weapons").scrollTop
+    $("weapons").replaceChildren(...found.map(([hash, name, kind]) => el("div", { className: "row" },
+        el("div", { className: "grow" },
+            el("b", { className: "cut", textContent: name }),
+            el("span", { className: "soft cut", textContent: kind })),
+        el("button", { className: "sec", textContent: "Give", label: `Give me the ${name}`, onclick: () => ask("weapon", { weapon: hash }) }))))
+    $("weapons").scrollTop = top
+    if (!found.length) $("weapons").append(none("No weapon matches. Try another name or type."))
+}
+
+const dollars = n => `$${Number(n).toLocaleString("en-US")}`
+
+function showMoney() {
+    const money = state.money ?? {}
+    $("holding").textContent = state.holding ?? "Nothing"
+    $("cash").textContent = money.error ? "Unknown" : money.cash === undefined ? "…" : dollars(money.cash)
+    $("bank").textContent = money.error ? "Unknown" : money.bank === undefined ? "No account" : dollars(money.bank)
+    $("cash-help").textContent = money.error
+        ? `Your game can't read money: ${money.error}.`
+        : `At most ${dollars(config.mostCash ?? 20000)} in your pocket, or the game's shops stop working.`
+}
+
+// What was typed as a whole number of dollars, or null.
+function amount(input) {
+    const n = Number($(input).value.replace(/[$,\s]/g, ""))
+    return Number.isInteger(n) && n >= 1 ? n : null
+}
+
 // From Lua -------------------------------------------------------------------
 
 const told = {
@@ -283,6 +322,14 @@ const told = {
             showVehicles()
         })
         showVehicles()
+        weapons = list(data.weapons)
+        const weaponKinds = ["All", ...new Set(weapons.map(w => w[2]))]
+        choices($("weapon-kinds"), weaponKinds.map(k => [k, k]), "", value => {
+            weaponKind = value
+            $("weapons").scrollTop = 0
+            showWeapons()
+        })
+        showWeapons()
     },
     sections(data) {
         sections = data.sections
@@ -291,6 +338,7 @@ const told = {
     state(data) {
         state = data.state
         showState()
+        showMoney()
         $("menu").hidden = !data.shown
         $("active").hidden = data.shown
         if (!data.shown) showActive()
@@ -389,6 +437,25 @@ $("vehicle-search").oninput = () => {
     showVehicles()
 }
 $("vehicle-form").onsubmit = event => event.preventDefault()
+$("weapon-search").oninput = () => {
+    $("weapons").scrollTop = 0
+    showWeapons()
+}
+$("weapon-form").onsubmit = event => event.preventDefault()
+$("cash-form").onsubmit = event => {
+    event.preventDefault()
+    const n = amount("cash-amount")
+    if (!n) return say("Enter an amount of at least $1.", true)
+    ask("cash", { what: event.submitter?.dataset.what ?? "add", amount: n })
+    $("cash-amount").value = ""
+}
+$("bank-form").onsubmit = event => {
+    event.preventDefault()
+    const n = amount("bank-amount")
+    if (!n) return say("Enter an amount of at least $1.", true)
+    ask("bank", { amount: n })
+    $("bank-amount").value = ""
+}
 
 $("time").oninput = () => {
     dragging = true
