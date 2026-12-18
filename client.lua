@@ -6,6 +6,7 @@ local HOLD_MS = 250        -- how often what is on is put back on
 local LIVE_MS = 500        -- how often an open menu is brought up to date
 local FULL_HEALTH = 1000.0 -- of an engine or a body
 local DRIVER = -1
+local LEAVE_AT_ONCE = 16   -- TASK_LEAVE_ANY_VEHICLE: out without the animation
 local MOST_NAMES = 40      -- names shown at once, the nearest first
 
 local shown = false
@@ -392,7 +393,8 @@ end
 
 -- What went wrong, without the call's name in front.
 local function why(err)
-    return (tostring(err):gsub("^.-: ", ""):gsub("^LocalPlayer%.%a+: ", ""))
+    local text = tostring(err):gsub("%s*stack traceback:.*", "")
+    return (text:gsub("^.-: ", ""):gsub("^LocalPlayer%.%a+: ", ""))
 end
 
 -- The menu -------------------------------------------------------------------
@@ -409,7 +411,7 @@ local function live()
         end
         if sections.money then
             local ok, money = pcall(LocalPlayer.money)
-            state.money = ok and money or { error = tostring(money):gsub("^.-: ", "") }
+            state.money = ok and money or { error = why(money) }
         end
         local car = driven()
         local about = car and byKey[ENTITY.GetEntityModel(car)]
@@ -784,8 +786,20 @@ local function remove(car)
     ENTITY.DeleteEntity(car)
 end
 
+-- The game won't delete a car with the player in it: out first, at once.
 askCar("delete", function(car)
+    local ped = me()
+    TASK.TaskLeaveAnyVehicle(ped, 0, LEAVE_AT_ONCE)
+    for _ = 1, 20 do
+        if not PED.IsPedInAnyVehicle(ped, false, false, false) then
+            break
+        end
+        Thread.sleep(50)
+    end
     remove(car)
+    if ENTITY.DoesEntityExist(car) then
+        return say("The game wouldn't delete this vehicle.", true)
+    end
     say("Vehicle deleted.")
 end)
 

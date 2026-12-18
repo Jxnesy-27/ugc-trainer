@@ -289,7 +289,12 @@ function showMoney() {
     const money = state.money ?? {}
     $("holding").textContent = state.holding ?? "Nothing"
     $("cash").textContent = money.error ? "Unknown" : money.cash === undefined ? "…" : dollars(money.cash)
-    $("bank").textContent = money.error ? "Unknown" : money.bank === undefined ? "No account" : dollars(money.bank)
+    const noBank = !money.error && money.cash !== undefined && money.bank === undefined
+    $("bank").textContent = money.error ? "Unknown" : noBank ? "No account" : money.bank === undefined ? "…" : dollars(money.bank)
+    for (const field of $("bank-form").elements) field.disabled = noBank
+    $("bank-help").textContent = noBank
+        ? "Only the story character has a bank account. Switch back to them to use it."
+        : "The bank only goes up: the game takes money out of it when you spend."
     $("cash-help").textContent = money.error
         ? `Your game can't read money: ${money.error}.`
         : `At most ${dollars(config.mostCash ?? 20000)} in your pocket, or the game's shops stop working.`
