@@ -28,4 +28,8 @@ CONFIG = {
     ammo = 9999,
     -- Pocket cash past this breaks the game's shops; the bank has no such cap.
     mostCash = 20000,
+
+    -- The freecam: metres a second, how much faster with sprint held, and
+    -- degrees the camera turns for a full push of the mouse or stick.
+    freecam = { speed = 12, fast = 5, look = 6 },
 }

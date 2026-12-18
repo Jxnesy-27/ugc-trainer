@@ -14,6 +14,7 @@ local opened = false       -- the page exists
 local sections = {}        -- name -> true
 local last                 -- the last vehicle spawned here
 local tuned                -- the vehicle the vehicle switches are on
+local flying, land         -- the freecam while it is on, and its end (below)
 
 local state = {
     on = { seat = true, replace = true }, -- switches, by name
@@ -454,6 +455,9 @@ local function setSections(list)
             undo(name)
         end
     end
+    if not now.teleport then
+        land(false)
+    end
     sections = now
     send("sections", { sections = now })
 end
@@ -516,12 +520,112 @@ Events.on("trainer:where", function(_, id)
     Net.toServer("trainer:here", id, whereAmI())
 end)
 
+-- Freecam --------------------------------------------------------------------
+-- A camera of the menu's own flies where the player steers it; the player
+-- stays where they were, frozen and unhurt, and the trainer key ends it with
+-- a teleport to the ground under the camera (or to the camera, if there is
+-- none).
+
+local CAMERA = Hash.joaat("DEFAULT_SCRIPTED_CAMERA")
+local ROTATION_ORDER = 2
+local controls = {}
+for _, name in ipairs({ "MOVE_LR", "MOVE_UD", "LOOK_LR", "LOOK_UD", "JUMP", "DUCK", "SPRINT", "ATTACK", "AIM" }) do
+    controls[name] = Hash.joaat("INPUT_" .. name)
+end
+
+local function input(name)
+    return PAD.GetControlNormal(0, controls[name]) or 0.0
+end
+
+local function held(name)
+    return PAD.IsControlPressed(0, controls[name]) and 1 or 0
+end
+
+local function fly(dt)
+    PAD.DisableControlAction(0, controls.ATTACK, true)
+    PAD.DisableControlAction(0, controls.AIM, true)
+    local look, rot, pos = CONFIG.freecam.look, flying.rot, flying.pos
+    rot.z = rot.z - input("LOOK_LR") * look
+    rot.x = math.max(-89.0, math.min(89.0, rot.x - input("LOOK_UD") * look))
+    local yaw, pitch = math.rad(rot.z), math.rad(rot.x)
+    local ahead, side, up = -input("MOVE_UD"), input("MOVE_LR"), held("JUMP") - held("DUCK")
+    local step = CONFIG.freecam.speed * (held("SPRINT") == 1 and CONFIG.freecam.fast or 1) * dt
+    pos.x = pos.x + (-math.sin(yaw) * math.cos(pitch) * ahead + math.cos(yaw) * side) * step
+    pos.y = pos.y + (math.cos(yaw) * math.cos(pitch) * ahead + math.sin(yaw) * side) * step
+    pos.z = pos.z + (math.sin(pitch) * ahead + up) * step
+    CAM.SetCamCoord(flying.cam, pos, false)
+    CAM.SetCamRot(flying.cam, rot, ROTATION_ORDER, false)
+    -- The world loads around the camera, not the player.
+    STREAMING.SetFocusPosAndVel(pos, { x = 0.0, y = 0.0, z = 0.0 })
+end
+
+-- Ends the freecam; `go`: and teleports the player there. `flying` is
+-- { cam, pos, rot, from } while it is on.
+function land(go)
+    local f = flying
+    if not f then
+        return
+    end
+    flying = nil
+    pcall(function()
+        CAM.RenderScriptCams(false, false, 0, true, false, 0)
+        CAM.SetCamActive(f.cam, false)
+        CAM.DestroyCam(f.cam, false)
+    end)
+    pcall(STREAMING.ClearFocus)
+    pcall(function()
+        local ped = me()
+        ENTITY.FreezeEntityPosition(ped, false)
+        ENTITY.SetEntityInvincible(ped, state.on.god == true)
+    end)
+    if go then
+        local to = { x = f.pos.x, y = f.pos.y, z = f.pos.z }
+        local ok, found, ground = pcall(MISC.GetGroundZAndNormalFor3dCoord, to)
+        if ok and found and ground < to.z then
+            to.z = ground
+        end
+        Net.toServer("trainer:teleport", "coords", to, f.from)
+    end
+end
+
+local function takeOff()
+    local ped = me()
+    local cam = CAM.CreateCamera(CAMERA, true)
+    flying = {
+        cam = cam,
+        pos = CAM.GetGameplayCamCoord(),
+        rot = CAM.GetGameplayCamRot(ROTATION_ORDER),
+        from = whereAmI(),
+    }
+    flying.rot.y = 0.0
+    CAM.SetCamCoord(cam, flying.pos, false)
+    CAM.SetCamRot(cam, flying.rot, ROTATION_ORDER, false)
+    CAM.SetCamActive(cam, true)
+    CAM.RenderScriptCams(true, false, 0, true, false, 0)
+    ENTITY.FreezeEntityPosition(ped, true)
+    ENTITY.SetEntityInvincible(ped, true)
+    Thread.spawn(function()
+        local last = Timer.now()
+        while flying do
+            local now = Timer.now()
+            local dt = math.min((now - last) / 1000, 0.1)
+            last = now
+            if not try("the freecam", function() fly(dt) end) then
+                land(false)
+            end
+            Thread.sleep(0)
+        end
+    end)
+end
+
 Commands.register {
     name = "trainer",
     help = "Open or close the trainer menu",
     key = CONFIG.key,
     run = function()
-        if shown then
+        if flying then
+            land(true)
+        elseif shown then
             close()
         else
             Net.toServer("trainer:ask")
@@ -648,6 +752,23 @@ ask("place", "teleport", function(data)
         Net.toServer("trainer:place", "save", data.name, whereAmI())
     elseif data.what == "remove" then
         Net.toServer("trainer:place", "remove", data.name)
+    end
+end)
+
+ask("freecam", "teleport", function()
+    if flying then
+        return
+    elseif ENTITY.IsEntityDead(me()) then
+        return say("You are dead.", true)
+    elseif driven() or PED.IsPedInAnyVehicle(me(), false, false, false) then
+        return say("Get out of the vehicle first.", true)
+    end
+    close()
+    local ok, err = pcall(takeOff)
+    if not ok then
+        Log.warn(("freecam: %s"):format(tostring(err)))
+        land(false)
+        say("The freecam didn't start in this game.", true)
     end
 end)
 
@@ -904,6 +1025,7 @@ Thread.spawn(function()
 end)
 
 Events.on("resource:stopping", function()
+    land(false)
     undo("player")
     undo("vehicles")
 end)
