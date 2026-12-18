@@ -896,6 +896,8 @@ askCar("flip", function(car)
     say("Back on its wheels.")
 end)
 
+-- Deletes a car; true once it is gone. The game can keep a car for a few
+-- frames after the player left it, and then gives the handle back.
 local function remove(car)
     if tuned == car then
         tuned = nil
@@ -903,8 +905,14 @@ local function remove(car)
     if last == car then
         last = nil
     end
-    ENTITY.SetEntityAsMissionEntity(car, true, true)
-    ENTITY.DeleteEntity(car)
+    for _ = 1, 20 do
+        ENTITY.SetEntityAsMissionEntity(car, true, true)
+        if ENTITY.DeleteEntity(car) == 0 or not ENTITY.DoesEntityExist(car) then
+            return true
+        end
+        Thread.sleep(50)
+    end
+    return false
 end
 
 -- The game won't delete a car with the player in it: out first, at once.
@@ -917,8 +925,7 @@ askCar("delete", function(car)
         end
         Thread.sleep(50)
     end
-    remove(car)
-    if ENTITY.DoesEntityExist(car) then
+    if not remove(car) then
         return say("The game wouldn't delete this vehicle.", true)
     end
     say("Vehicle deleted.")
@@ -950,8 +957,7 @@ local function removeLast()
             end
             Thread.sleep(50)
         end
-        remove(old)
-        if ENTITY.DoesEntityExist(old) then
+        if not remove(old) then
             Log.warn("the game wouldn't delete the last vehicle")
         end
     end)
