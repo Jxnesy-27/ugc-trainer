@@ -1,7 +1,7 @@
 dependencies = ["teleport", "vehicles"]
 
 [resource]
-description = "A trainer menu for staff (F6): wanted level, god mode, teleporting, vehicles, time and weather, and tools for developers. Each player needs command.trainer, or one part of it such as command.trainer.teleport."
+description = "A trainer menu for staff (F11): wanted level, god mode, teleporting, vehicles, time and weather, and tools for developers. Each player needs command.trainer, or one part of it such as command.trainer.teleport."
 version = "0.2.0"
 
 [scripts]

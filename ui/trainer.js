@@ -30,7 +30,7 @@ const NAMED_KINDS = new Map(KINDS.flatMap(([label, ...types]) => types.map(type 
 const kindOf = v => NAMED_KINDS.get(v.kind) ?? "Other"
 const STAR = "M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"
 
-let config = { key: "F6" }
+let config = { key: "F11" }
 let state = { on: {} }
 let world = {}
 let sections = {}

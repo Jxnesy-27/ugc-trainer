@@ -1,7 +1,7 @@
 -- What owners may want to change. Both sides and the menu read it.
 CONFIG = {
     -- Opens the menu, and closes it: the page reads it from here too.
-    key = "F6",
+    key = "F11",
 
     -- { what the menu calls it, the game's name for it }. Not all are checked
     -- in this game build: some are GTA V's names.
