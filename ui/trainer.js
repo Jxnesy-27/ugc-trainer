@@ -293,7 +293,7 @@ function showMoney() {
     $("bank").textContent = money.error ? "Unknown" : noBank ? "No account" : money.bank === undefined ? "…" : dollars(money.bank)
     for (const field of $("bank-form").elements) field.disabled = noBank
     $("bank-help").textContent = noBank
-        ? "Only the story character has a bank account. Switch back to them to use it."
+        ? "Only the story character has a bank account. A ped the server made has none."
         : "The bank only goes up: the game takes money out of it when you spend."
     $("cash-help").textContent = money.error
         ? `Your game can't read money: ${money.error}.`
