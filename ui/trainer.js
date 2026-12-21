@@ -39,6 +39,8 @@ let world = {}
 let sections = {}
 let vehicles = []
 let weapons = []
+let presets = {}           // model -> its preset names, from presets.lua
+let presetsFor             // the model the presets shown are for
 let weaponKind = "All"
 let players = []
 let kept = { places: [], favourites: [] }
@@ -120,6 +122,7 @@ function showState() {
         $("condition").textContent = `${car.condition}%`
         $("condition-bar").style.width = `${car.condition}%`
     }
+    if ((car?.model ?? null) !== presetsFor) showPresets(car?.model ?? null)
     mark($("range"), state.range)
     if (state.here) showHere()
     if (!dragging && state.clock !== undefined) {
@@ -267,6 +270,26 @@ function showVehicles() {
         : none(kind === "Favourites" ? "No favourites yet. Star a vehicle to keep it here." : "No vehicles of this type."))
 }
 
+// "unique_swampsafari_flames_preset1" -> "Unique Swampsafari Flames".
+const presetLabel = name => name.replace(/_preset1$/, "").replace(/_preset(\d+)$/, " $1")
+    .split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
+
+// The known presets of the model driven, each applied by "<model>_<name>".
+function showPresets(model) {
+    presetsFor = model
+    const known = model ? list(presets[model]) : []
+    $("presets").replaceChildren(...known.map(name => {
+        const id = `${model}_${name}`
+        const label = presetLabel(name)
+        return el("div", { className: "row" },
+            el("div", { className: "grow" },
+                el("b", { className: "cut", textContent: label }),
+                el("span", { className: "soft cut", textContent: id })),
+            el("button", { className: "sec", textContent: "Apply", label: `Apply the ${label} preset`, onclick: () => ask("preset", { preset: id }) }))
+    }))
+    if (!known.length) $("presets").append(none("No presets are known for this vehicle. Enter a name or hash below to try one."))
+}
+
 // [hash, name, category], from weapons.lua.
 function showWeapons() {
     const q = $("weapon-search").value.trim().toLowerCase()
@@ -312,6 +335,8 @@ const told = {
     setup(data) {
         config = data.config
         vehicles = list(data.vehicles)
+        presets = data.presets && !Array.isArray(data.presets) ? data.presets : {}
+        presetsFor = undefined
         $("key").textContent = `${config.key} to close`
         $("stars").replaceChildren(
             ...Array.from({ length: data.stars }, (_, i) => star({ label: i ? `${i + 1} stars` : "1 star", onclick: () => ask("stars", { level: i + 1 }) })),
@@ -442,6 +467,12 @@ $("vehicle-search").oninput = () => {
     showVehicles()
 }
 $("vehicle-form").onsubmit = event => event.preventDefault()
+$("preset-form").onsubmit = event => {
+    event.preventDefault()
+    const preset = $("preset-name").value.trim()
+    if (!preset) return say("Enter a preset name, or a hash such as 0x1234ABCD.", true)
+    ask("preset", { preset })
+}
 $("weapon-search").oninput = () => {
     $("weapons").scrollTop = 0
     showWeapons()

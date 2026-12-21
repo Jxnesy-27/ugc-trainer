@@ -109,6 +109,12 @@
             <button type="button" class="sec" data-ask="flip">Flip upright</button>
             <button type="button" class="sec kill" data-ask="delete">Delete</button>
           </div>
+          <h2>Presets</h2>
+          <div class="rows" id="presets"></div>
+          <form class="pair" id="preset-form">
+            <input class="fld grow" id="preset-name" type="text" maxlength="128" autocomplete="off" spellcheck="false" aria-label="Preset name or hash" placeholder="Any preset name, or a hash">
+            <button type="submit" class="sec">Apply</button>
+          </form>
         </div>
         <div class="set"><div><b>Indestructible</b><span class="soft">Whatever you drive can't be damaged</span></div><button type="button" class="sw" data-switch="tough" role="switch" aria-label="Indestructible"></button></div>
         <div class="set"><div><b>Keep it fixed and clean</b></div><button type="button" class="sw" data-switch="autofix" role="switch" aria-label="Keep it fixed and clean"></button></div>
