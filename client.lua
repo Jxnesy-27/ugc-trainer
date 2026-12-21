@@ -472,7 +472,8 @@ Events.on("trainer:open", function(_, list, world)
             most = math.max(most, math.min(10, PLAYER.GetMaxWantedLevel()))
         end)
         send("setup", {
-            config = CONFIG, vehicles = vehicles, weapons = WEAPONS, presets = VEHICLE_PRESETS, stars = most,
+            config = CONFIG, vehicles = vehicles, weapons = WEAPONS, presets = VEHICLE_PRESETS,
+            extras = VEHICLE_EXTRAS, stars = most,
         })
     end
     setSections(list)
@@ -929,6 +930,23 @@ askCar("preset", function(car, data)
     end
     _UNNAMED.ApplyVehiclePresetByHash(car, hash)
     say(("Applied %s. If nothing changed, the game doesn't have it for this vehicle."):format(data.preset))
+end)
+
+-- One of VEHICLE_EXTRAS for the model driven, by its place in the list. Other
+-- players see the part through the core's part sync.
+askCar("extra", function(car, data)
+    local about = byKey[ENTITY.GetEntityModel(car)]
+    local list = about and VEHICLE_EXTRAS[about.model]
+    local extra = list and list[math.tointeger(data.index) or 0]
+    if not extra then
+        return say("That isn't offered for this vehicle.", true)
+    end
+    local ok, fitted = pcall(Vehicles.addPart, car, extra[2])
+    if not ok then
+        Log.warn(("extra %s: %s"):format(extra[1], tostring(fitted)))
+        return say("Parts can't be changed in this game.", true)
+    end
+    say(fitted and ("Fitted the %s."):format(extra[1]) or "The game wouldn't fit that part.", not fitted)
 end)
 
 -- Deletes a car; true once it is gone. The game can keep a car for a few

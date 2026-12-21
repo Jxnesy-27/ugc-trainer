@@ -381,3 +381,11 @@ VEHICLE_PRESETS = {
     },
     zorrusso = { "excon_rarevehicles_preset1" },
 }
+
+-- Parts that change more than looks, by model: { what the menu calls it, the
+-- part's catalogue number }. Found by trying parts in the game: 0x56776C55 is
+-- the engine of the Sanchez from the story mission Child's Play, which gives
+-- it a two-stroke sound.
+VEHICLE_EXTRAS = {
+    sanchez = { { "2-stroke engine", 0x56776C55 } },
+}
