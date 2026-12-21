@@ -41,6 +41,7 @@ let vehicles = []
 let weapons = []
 let presets = {}           // model -> its preset names, from presets.lua
 let presetsFor             // the model the presets shown are for
+let extras = {}            // model -> [[label, part]], from presets.lua
 let weaponKind = "All"
 let players = []
 let kept = { places: [], favourites: [] }
@@ -288,6 +289,11 @@ function showPresets(model) {
             el("button", { className: "sec", textContent: "Apply", label: `Apply the ${label} preset`, onclick: () => ask("preset", { preset: id }) }))
     }))
     if (!known.length) $("presets").append(none("No presets are known for this vehicle. Enter a name or hash below to try one."))
+    const fits = model ? list(extras[model]) : []
+    $("extras-box").hidden = !fits.length
+    $("extras").replaceChildren(...fits.map(([label], i) => el("div", { className: "row" },
+        el("b", { className: "cut grow", textContent: label }),
+        el("button", { className: "sec", textContent: "Fit", label: `Fit the ${label}`, onclick: () => ask("extra", { index: i + 1 }) }))))
 }
 
 // [hash, name, category], from weapons.lua.
@@ -336,6 +342,7 @@ const told = {
         config = data.config
         vehicles = list(data.vehicles)
         presets = data.presets && !Array.isArray(data.presets) ? data.presets : {}
+        extras = data.extras && !Array.isArray(data.extras) ? data.extras : {}
         presetsFor = undefined
         $("key").textContent = `${config.key} to close`
         $("stars").replaceChildren(
