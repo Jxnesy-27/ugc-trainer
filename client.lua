@@ -417,6 +417,7 @@ local function live()
         local car = driven()
         local about = car and byKey[ENTITY.GetEntityModel(car)]
         state.car = car and {
+            model = about and about.model,
             label = about and about.label or "Unknown vehicle",
             brand = about and about.brand,
             kind = about and about.kind,
@@ -470,7 +471,9 @@ Events.on("trainer:open", function(_, list, world)
         try("the most stars there are", function()
             most = math.max(most, math.min(10, PLAYER.GetMaxWantedLevel()))
         end)
-        send("setup", { config = CONFIG, vehicles = vehicles, weapons = WEAPONS, stars = most })
+        send("setup", {
+            config = CONFIG, vehicles = vehicles, weapons = WEAPONS, presets = VEHICLE_PRESETS, stars = most,
+        })
     end
     setSections(list)
     send("world", { world = world })
@@ -655,12 +658,12 @@ end
 
 -- The same for what needs a vehicle.
 local function askCar(name, fn)
-    ask(name, "vehicles", function()
+    ask(name, "vehicles", function(data)
         local car = driven()
         if not car then
             return say("You aren't driving anything.", true)
         end
-        fn(car)
+        fn(car, data)
     end)
 end
 
@@ -894,6 +897,38 @@ askCar("flip", function(car)
     ENTITY.SetEntityRotation(car, { x = 0.0, y = 0.0, z = turned.z }, 2, true)
     VEHICLE.SetVehicleOnGroundProperly(car, false, 0, false)
     say("Back on its wheels.")
+end)
+
+-- A preset's hash, as the native's (signed 32-bit) int: from a name, which is
+-- hashed as typed, or a number, as 0x1234ABCD or in decimal. Nil if neither.
+local function presetHash(typed)
+    if type(typed) ~= "string" then
+        return
+    end
+    typed = typed:match("^%s*(.-)%s*$")
+    local hash
+    if typed:match("^0[xX]%x+$") then
+        hash = #typed <= 10 and tonumber(typed:sub(3), 16)
+    elseif typed:match("^%-?%d+$") then
+        hash = #typed <= 11 and math.tointeger(tonumber(typed))
+    elseif typed:match("^[%w_]+$") and #typed <= 128 then
+        hash = Hash.joaat(typed)
+    end
+    if not hash or hash < -0x80000000 or hash > 0xFFFFFFFF then
+        return
+    end
+    return hash >= 0x80000000 and hash - 0x100000000 or hash
+end
+
+-- The native says nothing back: a preset the game doesn't have, or that isn't
+-- for this vehicle, does nothing.
+askCar("preset", function(car, data)
+    local hash = presetHash(data.preset)
+    if not hash then
+        return say("Enter a preset name, or a hash such as 0x1234ABCD.", true)
+    end
+    _UNNAMED.ApplyVehiclePresetByHash(car, hash)
+    say(("Applied %s. If nothing changed, the game doesn't have it for this vehicle."):format(data.preset))
 end)
 
 -- Deletes a car; true once it is gone. The game can keep a car for a few
