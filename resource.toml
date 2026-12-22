@@ -2,7 +2,7 @@ dependencies = ["teleport", "vehicles"]
 
 [resource]
 description = "A trainer menu for staff (F11): wanted level, god mode, teleporting, vehicles and their presets, weapons, money, time and weather, and tools for developers. Each player needs command.trainer, or one part of it such as command.trainer.teleport. Needs the Teleport mod, which the store installs with it."
-version = "0.4.0"
+version = "0.4.1"
 
 [scripts]
 shared = ["config.lua"]
