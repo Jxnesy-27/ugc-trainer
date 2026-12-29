@@ -98,15 +98,50 @@ local function stars()
     return PLAYER.GetPlayerWantedLevel(me())
 end
 
+local LAW_FACTION = Hash.joaat("law")
+local absolve = _UNNAMED.N_0x86C2F731EA528E4D       -- _ABSOLVE_PED_CRIMES
+local forgetCrimes = _UNNAMED.N_0xD2E370F78B14A944  -- _CLEAR_PED_CRIMES_FOR_FACTION
+
+-- The stars and the crimes behind them, as the game's own scripts do it: with
+-- the crimes still on record the stars can come straight back.
+local function clearStars()
+    local ped = me()
+    PLAYER.ClearPlayerWantedLevel(ped)
+    try("the law forgetting crimes", function() forgetCrimes(ped, LAW_FACTION, 0) end)
+    try("absolving crimes", function() absolve(ped, 0, ped) end)
+end
+
 local function setStars(level)
     local now = stars()
-    if now > level then
-        PLAYER.ClearPlayerWantedLevel(me())
+    if level == 0 or now > level then
+        clearStars()
         now = 0
     end
     if now < level then
         PLAYER.ViRaisePlayerWantedLevel(me(), level)
     end
+end
+
+-- Never wanted: no stars are allowed at all. `most` is how many were, to put
+-- back afterwards.
+local most
+
+local function forbidStars()
+    local allowed = PLAYER.GetMaxWantedLevel()
+    if allowed > 0 then
+        most = allowed
+        PLAYER.SetMaxWantedLevel(0)
+    end
+    if stars() > 0 then
+        clearStars()
+    end
+end
+
+local function allowStars()
+    clearStars() -- what was done meanwhile stays forgiven
+    PLAYER.SetDisablePlayerWantedLevel(me(), false)
+    PLAYER.SetMaxWantedLevel(most or 5)
+    most = nil
 end
 
 local function holdStars()
@@ -115,16 +150,13 @@ local function holdStars()
             setStars(state.level)
         end
     elseif state.wanted == "off" then
-        PLAYER.SetDisablePlayerWantedLevel(me(), true)
-        if stars() > 0 then
-            PLAYER.ClearPlayerWantedLevel(me())
-        end
+        forbidStars()
     end
 end
 
 local function setWanted(mode)
     if state.wanted == "off" and mode ~= "off" then
-        PLAYER.SetDisablePlayerWantedLevel(me(), false)
+        allowStars()
     end
     -- What the game has now is what gets locked.
     state.level = mode == "off" and 0 or stars()
@@ -251,7 +283,7 @@ local function hold()
     end
 end
 
--- These two last one frame in the game, so they are asked for every tick.
+-- These last one frame in the game, so they are asked for every tick.
 -- Returns whether there is anything to ask for.
 local function push()
     if state.run ~= 1.0 then
@@ -260,7 +292,10 @@ local function push()
     if state.power ~= 1.0 and tuned then
         try("engine power", function() VEHICLE.SetVehicleCheatPowerIncrease(tuned, state.power) end)
     end
-    return state.run ~= 1.0 or state.power ~= 1.0
+    if state.wanted == "off" then
+        try("never wanted", function() PLAYER.SetDisablePlayerWantedLevel(me(), true) end)
+    end
+    return state.run ~= 1.0 or state.power ~= 1.0 or state.wanted == "off"
 end
 
 -- Ends what a section has going.
@@ -275,7 +310,7 @@ local function undo(section)
     end
     if section == "player" then
         if state.wanted == "off" then
-            pcall(function() PLAYER.SetDisablePlayerWantedLevel(me(), false) end)
+            pcall(allowStars)
         end
         state.wanted, state.run = "normal", 1.0
     elseif section == "vehicles" then
