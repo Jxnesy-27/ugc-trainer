@@ -525,46 +525,93 @@ Events.on("trainer:where", function(_, id)
 end)
 
 -- Freecam --------------------------------------------------------------------
--- A camera of the menu's own flies where the player steers it; the player
--- stays where they were, frozen and unhurt, and the trainer key ends it with
--- a teleport to the ground under the camera (or to the camera, if there is
--- none).
+-- A camera of the menu's own flies where the player steers it. GTA6 gives
+-- scripts nothing for the mouse (the look controls read 0 on every pad), but
+-- its gameplay camera still turns with it: ours turns by as much as that one
+-- did each frame, and ignores its jumps (it swings and pulls in around walls,
+-- as it follows the player). The player flies along, invisible, frozen, unhurt
+-- and without collision, so the world loads around them and the gameplay
+-- camera has someone to follow. The trainer key ends it with a teleport to the
+-- ground under them, through the server so "Go back" returns them to where
+-- they took off.
 
 local CAMERA = Hash.joaat("DEFAULT_SCRIPTED_CAMERA")
 local ROTATION_ORDER = 2
+local PLAYER_PAD = 0
 local controls = {}
-for _, name in ipairs({ "MOVE_LR", "MOVE_UD", "LOOK_LR", "LOOK_UD", "JUMP", "DUCK", "SPRINT", "ATTACK", "AIM" }) do
-    controls[name] = Hash.joaat("INPUT_" .. name)
+local function control(name)
+    local h = controls[name]
+    if not h then
+        h = Hash.joaat("INPUT_" .. name)
+        controls[name] = h
+    end
+    return h
 end
 
-local function input(name)
-    return PAD.GetControlNormal(0, controls[name]) or 0.0
+local function axis(name)
+    return PAD.GetControlUnboundNormal(PLAYER_PAD, control(name)) or 0.0
 end
 
-local function held(name)
-    return PAD.IsControlPressed(0, controls[name]) and 1 or 0
+-- 1 if any of `names` (a list from config.lua) is held.
+local function held(names)
+    for _, name in ipairs(names) do
+        if PAD.IsControlPressed(PLAYER_PAD, control(name)) then
+            return 1
+        end
+    end
+    return 0
+end
+
+local MOST_TURN = 0.35 -- radians in a frame; more is the gameplay camera jumping
+local HALF_PI = math.pi / 2 - 0.01
+
+-- `a - b` as the shortest turn, -pi..pi.
+local function turned(a, b)
+    return (a - b + math.pi) % (2 * math.pi) - math.pi
 end
 
 local function fly(dt)
-    PAD.DisableControlAction(0, controls.ATTACK, true)
-    PAD.DisableControlAction(0, controls.AIM, true)
-    local look, rot, pos = CONFIG.freecam.look, flying.rot, flying.pos
-    rot.z = rot.z - input("LOOK_LR") * look
-    rot.x = math.max(-89.0, math.min(89.0, rot.x - input("LOOK_UD") * look))
-    local yaw, pitch = math.rad(rot.z), math.rad(rot.x)
-    local ahead, side, up = -input("MOVE_UD"), input("MOVE_LR"), held("JUMP") - held("DUCK")
-    local step = CONFIG.freecam.speed * (held("SPRINT") == 1 and CONFIG.freecam.fast or 1) * dt
-    pos.x = pos.x + (-math.sin(yaw) * math.cos(pitch) * ahead + math.cos(yaw) * side) * step
-    pos.y = pos.y + (math.cos(yaw) * math.cos(pitch) * ahead + math.sin(yaw) * side) * step
-    pos.z = pos.z + (math.sin(pitch) * ahead + up) * step
-    CAM.SetCamCoord(flying.cam, pos, false)
-    CAM.SetCamRot(flying.cam, rot, ROTATION_ORDER, false)
-    -- The world loads around the camera, not the player.
-    STREAMING.SetFocusPosAndVel(pos, { x = 0.0, y = 0.0, z = 0.0 })
+    local cfg, f, ped = CONFIG.freecam, flying, me()
+    PAD.DisableControlAction(PLAYER_PAD, control("ATTACK"), true)
+    PAD.DisableControlAction(PLAYER_PAD, control("AIM"), true)
+
+    -- GTA6's angles are radians: yaw -pi..pi, the same as entity headings.
+    local game = CAM.GetGameplayCamRot(ROTATION_ORDER)
+    local dyaw, dpitch = turned(game.z, f.game.z), game.x - f.game.x
+    f.game = game
+    if math.abs(dyaw) < MOST_TURN and math.abs(dpitch) < MOST_TURN then
+        f.yaw = turned(f.yaw + dyaw, 0)
+        f.pitch = math.max(-HALF_PI, math.min(HALF_PI, f.pitch + dpitch))
+    end
+    local yaw, pitch = f.yaw, f.pitch
+
+    local fx, fy, fz = -math.sin(yaw) * math.cos(pitch), math.cos(yaw) * math.cos(pitch), math.sin(pitch)
+    local rx, ry = math.cos(yaw), math.sin(yaw)
+    local ahead, side = -axis("MOVE_UD"), axis("MOVE_LR")
+    -- Rising wins when both are held.
+    local up = held(cfg.up) == 1 and 1 or -held(cfg.down)
+    local step = cfg.speed * (held({ "SPRINT" }) == 1 and cfg.fast or 1) * dt
+    local pos = f.pos
+    pos.x = pos.x + (fx * ahead + rx * side) * step
+    pos.y = pos.y + (fy * ahead + ry * side) * step
+    pos.z = pos.z + (fz * ahead + up) * step
+    CAM.SetCamCoord(f.cam, pos, false)
+    CAM.SetCamRot(f.cam, { x = pitch, y = 0.0, z = yaw }, ROTATION_ORDER, false)
+    -- The player a little below the camera, so they stay out of view.
+    ENTITY.SetEntityCoordsNoOffset(ped, { x = pos.x, y = pos.y, z = pos.z - 2.0 }, false, false, false, -1.0)
+    ENTITY.SetEntityHeading(ped, yaw)
 end
 
--- Ends the freecam; `go`: and teleports the player there. `flying` is
--- { cam, pos, rot, from } while it is on.
+-- The player as they were before, whatever goes wrong.
+local function settle(ped)
+    ENTITY.FreezeEntityPosition(ped, false)
+    ENTITY.SetEntityCollision(ped, true, true, false)
+    ENTITY.SetEntityVisible(ped, true)
+    ENTITY.SetEntityInvincible(ped, state.on.god == true)
+end
+
+-- Ends the freecam; `go`: and lands the player on the ground under them.
+-- `flying` is { cam, pos, yaw, pitch, game, from } while it is on.
 function land(go)
     local f = flying
     if not f then
@@ -576,17 +623,13 @@ function land(go)
         CAM.SetCamActive(f.cam, false)
         CAM.DestroyCam(f.cam, false)
     end)
-    pcall(STREAMING.ClearFocus)
-    pcall(function()
-        local ped = me()
-        ENTITY.FreezeEntityPosition(ped, false)
-        ENTITY.SetEntityInvincible(ped, state.on.god == true)
-    end)
+    pcall(settle, me())
     if go then
         local to = { x = f.pos.x, y = f.pos.y, z = f.pos.z }
         local ok, found, ground = pcall(MISC.GetGroundZAndNormalFor3dCoord, to)
+        -- A ped's position is about a metre above its feet.
         if ok and found and ground < to.z then
-            to.z = ground
+            to.z = ground + 1.0
         end
         Net.toServer("trainer:teleport", "coords", to, f.from)
     end
@@ -594,19 +637,25 @@ end
 
 local function takeOff()
     local ped = me()
+    local from = whereAmI()
+    local game = CAM.GetGameplayCamRot(ROTATION_ORDER)
+    local start = CAM.GetGameplayCamCoord()
     local cam = CAM.CreateCamera(CAMERA, true)
     flying = {
         cam = cam,
-        pos = CAM.GetGameplayCamCoord(),
-        rot = CAM.GetGameplayCamRot(ROTATION_ORDER),
-        from = whereAmI(),
+        pos = { x = start.x, y = start.y, z = start.z },
+        yaw = game.z,
+        pitch = game.x,
+        game = game,
+        from = from,
     }
-    flying.rot.y = 0.0
     CAM.SetCamCoord(cam, flying.pos, false)
-    CAM.SetCamRot(cam, flying.rot, ROTATION_ORDER, false)
+    CAM.SetCamRot(cam, { x = game.x, y = 0.0, z = game.z }, ROTATION_ORDER, false)
     CAM.SetCamActive(cam, true)
     CAM.RenderScriptCams(true, false, 0, true, false, 0)
     ENTITY.FreezeEntityPosition(ped, true)
+    ENTITY.SetEntityCollision(ped, false, false, false)
+    ENTITY.SetEntityVisible(ped, false)
     ENTITY.SetEntityInvincible(ped, true)
     Thread.spawn(function()
         local last = Timer.now()

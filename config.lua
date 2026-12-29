@@ -29,7 +29,9 @@ CONFIG = {
     -- Pocket cash past this breaks the game's shops; the bank has no such cap.
     mostCash = 20000,
 
-    -- The freecam: metres a second, how much faster with sprint held, and
-    -- degrees the camera turns for a full push of the mouse or stick.
-    freecam = { speed = 12, fast = 5, look = 6 },
+    -- The freecam: metres a second, how much faster with sprint held, and the
+    -- controls (GTA6's INPUT_ names, without INPUT_) that rise and sink. GTA6
+    -- sends the same controls for E and G (CONTEXT and DETONATE), so they
+    -- can't be told apart: E (or G) and Space rise, Q (COVER) sinks.
+    freecam = { speed = 12, fast = 5, up = { "CONTEXT", "JUMP" }, down = { "COVER" } },
 }
